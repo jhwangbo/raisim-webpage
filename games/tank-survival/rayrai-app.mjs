@@ -28,9 +28,9 @@ export async function ensureCrossOriginIsolation(workerUrl = new URL('./isolatio
 export function requireRayraiSupport() {
   if (globalThis.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function')
     throw Error('Serve this page with Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp.');
-  if (globalThis.isSecureContext !== true || !navigator.gpu ||
+  if (globalThis.isSecureContext !== true ||
       typeof WebAssembly.Suspending !== 'function' || typeof WebAssembly.promising !== 'function')
-    throw Error('Use a recent Chrome or Edge browser with WebGPU, on HTTPS or localhost.');
+    throw Error('Use a recent Chrome or Edge browser, on HTTPS or localhost.');
 }
 
 // Fetches url's bytes, calling onBytes with each chunk's size as it arrives.

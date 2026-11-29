@@ -31,9 +31,9 @@ export async function ensureBrowserIsolation(platform = globalThis, workerUrl = 
 
 export function requireBrowserGraphics(platform = globalThis) {
   requireBrowserIsolation(platform);
-  if (platform.isSecureContext !== true || !platform.navigator?.gpu ||
+  if (platform.isSecureContext !== true ||
       typeof platform.WebAssembly?.Suspending !== 'function' || typeof platform.WebAssembly?.promising !== 'function')
-    throw new Error('Use a recent Chrome or Edge browser with WebGPU enabled, on HTTPS or localhost.');
+    throw new Error('Use a recent Chrome or Edge browser, on HTTPS or localhost.');
 }
 
 function fileEntry(manifest, name, maximum) {

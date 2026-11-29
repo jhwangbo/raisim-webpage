@@ -20,14 +20,14 @@ export function isSoftwareAdapter(adapter) {
 }
 
 // The renderer that draws WebGL, which Chrome puts on the GPU in more setups than WebGPU, or '' when
-// the page cannot create a WebGL context.
+// the page cannot create a WebGL context or the browser masks the renderer's name.
 export function webglRenderer(document) {
   try {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
     if (!gl) return '';
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
-    const name = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    const name = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) ?? '') : '';
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return name;
   } catch {
@@ -37,8 +37,14 @@ export function webglRenderer(document) {
 
 // What the visitor must change so that the browser draws WebGPU on the GPU: {kind, title, reason,
 // steps}. kind is 'flags' when the GPU draws WebGL but not WebGPU, 'acceleration' when the browser
-// uses no GPU at all. Steps mark browser addresses and setting names between backticks.
+// uses no GPU at all, and 'browser' outside Chrome and Edge, the browsers the tools run in. Steps mark
+// browser addresses and setting names between backticks.
 export function gpuAdvice({adapter, renderer = '', userAgent = ''}) {
+  if (!/(Chrome|Chromium|Edg)\//.test(userAgent)) {
+    return {kind: 'browser', title: adapter ? 'This browser is drawing without your GPU' : 'This browser has no WebGPU',
+      reason: 'The browser tools run in Chrome and Edge.',
+      steps: ['Open the page in a recent Chrome or Edge, with graphics acceleration turned on.']};
+  }
   const edge = /\bEdg\//.test(userAgent);
   const browser = edge ? 'Edge' : 'Chrome', scheme = edge ? 'edge' : 'chrome';
   const linux = /Linux/.test(userAgent) && !/Android|CrOS/.test(userAgent);
@@ -56,10 +62,11 @@ export function gpuAdvice({adapter, renderer = '', userAgent = ''}) {
             `If WebGPU still does not use the GPU, enable ${flag('enable-unsafe-webgpu', 'Unsafe WebGPU Support')} ` +
             `and relaunch ${browser}.`, diagnosis]};
   }
-  const webgl = renderer ? 'runs on the processor' : 'is unavailable';
+  const webgl = renderer ? `WebGL runs on the processor: ${browser} is not using a GPU.` :
+      `WebGL does not name a GPU: ${browser} may not be using one.`;
   return {kind: 'acceleration', title,
-    reason: (adapter ? `WebGPU runs on a software renderer on the processor, and WebGL ${webgl}` :
-        `${browser} offers no WebGPU, and WebGL ${webgl}`) + `: ${browser} is not using a GPU.`,
+    reason: (adapter ? 'WebGPU runs on a software renderer on the processor, and ' :
+        `${browser} offers no WebGPU, and `) + webgl,
     steps: [`Turn on \`Use graphics acceleration when available\` in \`${scheme}://settings/system\`.`,
       ...(linux ? [`Then ${vulkan}`] : []),
       `Install or update the graphics driver, and relaunch ${browser}. Remote desktop sessions and virtual ` +
@@ -110,7 +117,7 @@ export function showGpuAdvice(advice, document = globalThis.document) {
 // Returns once the browser offers WebGPU on a GPU. Otherwise shows how to turn that on and throws:
 // the browser tools do not run on a software renderer.
 export async function requireGpuRendering(platform = globalThis) {
-  const adapter = await findGpuAdapter(platform.navigator.gpu);
+  const adapter = platform.navigator.gpu ? await findGpuAdapter(platform.navigator.gpu) : null;
   if (adapter && !isSoftwareAdapter(adapter)) return;
   const advice = gpuAdvice({adapter, renderer: webglRenderer(platform.document), userAgent: platform.navigator.userAgent});
   showGpuAdvice(advice, platform.document);
