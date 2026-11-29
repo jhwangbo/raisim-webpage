@@ -2,6 +2,7 @@ import {LoadProgress, confirmDownload, resolveSiteLinks, savedFilesButton} from 
 import {ExampleRuntime, exampleResources, fetchOk, parseManifest, savedFiles, writeModuleFile} from './viewer-examples.mjs';
 import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
 import {ViewerStreams} from './viewer-streams.mjs';
+import {requireGpuRendering} from './gpu-check.mjs';
 import {ensureBrowserIsolation, loadWasmBundle, openProgramStore, requireBrowserGraphics} from './wasm-cache.mjs';
 
 const byId = id => document.getElementById(id);
@@ -62,6 +63,8 @@ function viewerArguments(search) {
 async function boot() {
   await ensureBrowserIsolation();
   requireBrowserGraphics();
+  progress.stage('Checking the GPU');
+  await requireGpuRendering();
   progress.stage('Checking the viewer version');
   const bundle = await loadWasmBundle(import.meta.url, globalThis, 'raisim-viewer', event => progress.update(event));
   progress.stage('Starting the viewer');

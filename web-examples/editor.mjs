@@ -5,6 +5,7 @@ import {degreesFromQuaternion, emptyScene, MAX_OBJECTS, MAX_ROBOTS, newObject, n
 import {LoadProgress, resolveSiteLinks} from './tool-ui.mjs';
 import {TouchTracker} from './touch-input.mjs';
 import {ensureBrowserIsolation, loadWasmBundle, openProgramStore, requireBrowserGraphics} from './wasm-cache.mjs';
+import {requireGpuRendering} from './gpu-check.mjs';
 
 const tasks = new SerialTasks();
 const $ = id => document.getElementById(id);
@@ -710,6 +711,7 @@ async function boot() {
       (async () => {
         await ensureBrowserIsolation();
         requireBrowserGraphics();
+        await requireGpuRendering();
         if (sim) await sim._editor_dispose();
         else {
           progress.stage('Checking the simulator version');

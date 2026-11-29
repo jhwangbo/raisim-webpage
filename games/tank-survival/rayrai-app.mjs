@@ -1,6 +1,7 @@
 // Runs a program built with rayrai_add_web_app() on a web page. The program's main() draws on a
 // canvas through WebGPU (graphics.mjs) and owns the page's main thread, yielding once a frame.
 import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
+import {requireGpuRendering} from './gpu-check.mjs';
 
 const ISOLATION_RELOAD = 'rayrai-isolation-reload';
 
@@ -30,14 +31,6 @@ export function requireRayraiSupport() {
   if (globalThis.isSecureContext !== true || !navigator.gpu ||
       typeof WebAssembly.Suspending !== 'function' || typeof WebAssembly.promising !== 'function')
     throw Error('Use a recent Chrome or Edge browser with WebGPU, on HTTPS or localhost.');
-}
-
-// Chrome answers null while its GPU process is still starting, as for a page opened with the browser.
-async function waitForGpuAdapter(seconds = 3) {
-  for (const deadline = performance.now() + seconds * 1000; performance.now() < deadline;) {
-    if (await navigator.gpu.requestAdapter({powerPreference: 'high-performance'})) return;
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
 }
 
 // Fetches url's bytes, calling onBytes with each chunk's size as it arrives.
@@ -172,6 +165,7 @@ export async function runRayraiApp({moduleUrl, canvas, args = [], assets = null,
                                     printErr = console.error, onError = error => console.error(error),
                                     onProgress = null, onStart = null}) {
   requireRayraiSupport();
+  await requireGpuRendering();
   moduleUrl = new URL(moduleUrl, location.href);
   const wasmUrl = new URL(moduleUrl.pathname.split('/').pop().replace(/\.mjs$/, '.wasm'), moduleUrl);
   let loaded = 0, total = 0, finished = false, module = null;
@@ -208,7 +202,6 @@ export async function runRayraiApp({moduleUrl, canvas, args = [], assets = null,
   programs.catch(() => {});
   const downloads = Promise.all([wasmBinary, assetList?.done]).then(() => { finished = true; report(); });
   downloads.catch(() => {});
-  await waitForGpuAdapter();
   let lastError = '';
   const [{createRayraiWebGpu}, {default: create}] = await Promise.all([
     import(new URL('./graphics.mjs', import.meta.url).href), import(moduleUrl.href)]);

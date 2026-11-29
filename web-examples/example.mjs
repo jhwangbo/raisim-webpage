@@ -3,6 +3,7 @@ import {exampleResources, fetchOk, parseManifest, savedFiles, writeModuleFile} f
 import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
 import {ensureBrowserIsolation, loadWasmBundle, openProgramStore, requireBrowserGraphics} from './wasm-cache.mjs';
 import {installFemWorkbench} from './fem-workbench.mjs';
+import {requireGpuRendering} from './gpu-check.mjs';
 
 // Runs one of raisim2Lib's rayrai examples, named by ?example=, from its unchanged source. The
 // example draws on this page's canvas through WebGPU and runs on the page's main thread, yielding
@@ -26,6 +27,9 @@ function fail(error) {
 async function boot() {
   await ensureBrowserIsolation();
   requireBrowserGraphics();
+  progress.stage('Checking the GPU');
+  await requireGpuRendering();
+  progress.done();
   const name = new URLSearchParams(location.search).get('example');
   const listed = await (await fetchOk(new URL('./rayrai-examples.tsv', import.meta.url), 'the example list')).text();
   const example = parseManifest(listed).find(entry => entry.name === name);
