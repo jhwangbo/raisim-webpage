@@ -4,6 +4,7 @@ import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
 import {ensureBrowserIsolation, loadWasmBundle, openProgramStore, requireBrowserGraphics} from './wasm-cache.mjs';
 import {installFemWorkbench} from './fem-workbench.mjs';
 import {requireGpuRendering} from './gpu-check.mjs';
+import {runMain} from './wasm-main.mjs';
 
 // Runs one of raisim2Lib's rayrai examples, named by ?example=, from its unchanged source. The
 // example draws on this page's canvas through WebGPU and runs on the page's main thread, yielding
@@ -79,7 +80,7 @@ async function boot() {
   canvas.focus();
   let code;
   try {
-    code = await module.callMain([name]);
+    code = await runMain(module, `/examples/${name}`, [name]);
   } catch (error) {
     if (!(error instanceof WebAssembly.Exception)) throw error;
     const [type, message] = module.getExceptionMessage(error);

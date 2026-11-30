@@ -4,6 +4,7 @@ import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
 import {ViewerStreams} from './viewer-streams.mjs';
 import {requireGpuRendering} from './gpu-check.mjs';
 import {ensureBrowserIsolation, loadWasmBundle, openProgramStore, requireBrowserGraphics} from './wasm-cache.mjs';
+import {runMain} from './wasm-main.mjs';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('canvas');
@@ -143,7 +144,7 @@ async function boot() {
   document.body.dataset.state = 'running';
   canvas.focus();
   try {
-    await viewer.callMain(viewerArguments(location.search));
+    await runMain(viewer, '/viewer/rayrai_tcp_viewer', viewerArguments(location.search));
   } catch (error) {
     if (!(error instanceof WebAssembly.Exception)) throw error;
     const [type, message] = viewer.getExceptionMessage(error);

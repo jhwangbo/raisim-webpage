@@ -2,6 +2,7 @@
 // canvas through WebGPU (graphics.mjs) and owns the page's main thread, yielding once a frame.
 import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
 import {requireGpuRendering} from './gpu-check.mjs';
+import {runMain} from './wasm-main.mjs';
 
 const ISOLATION_RELOAD = 'rayrai-isolation-reload';
 
@@ -206,10 +207,11 @@ export async function runRayraiApp({moduleUrl, canvas, args = [], assets = null,
   const [{createRayraiWebGpu}, {default: create}] = await Promise.all([
     import(new URL('./graphics.mjs', import.meta.url).href), import(moduleUrl.href)]);
   let aborted;
+  const program = '/' + moduleUrl.pathname.split('/').pop().replace(/\.mjs$/, '');
   const instance = await create({
     canvas,
     wasmBinary: await wasmBinary,
-    thisProgram: '/' + moduleUrl.pathname.split('/').pop().replace(/\.mjs$/, ''),
+    thisProgram: program,
     mainScriptUrlOrBlob: moduleUrl.href,
     locateFile: file => new URL(file, moduleUrl).href,
     createRayraiWebGpu: async (element, memory) => {
@@ -231,7 +233,7 @@ export async function runRayraiApp({moduleUrl, canvas, args = [], assets = null,
   onStart?.();
   let code;
   try {
-    code = await module.callMain(args.map(String));
+    code = await runMain(module, program, args.map(String));
   } catch (error) {
     if (error instanceof WebAssembly.Exception) {
       const [type, message] = module.getExceptionMessage(error);
