@@ -2,7 +2,7 @@ import {LoadProgress, confirmDownload, resolveSiteLinks, savedFilesButton} from 
 import {ExampleRuntime, exampleResources, fetchOk, parseManifest, savedFiles, writeModuleFile} from './viewer-examples.mjs';
 import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
 import {ViewerStreams} from './viewer-streams.mjs';
-import {requireGpuRendering} from './gpu-check.mjs';
+import {graphicsName, requestedGraphics, requireGpuRendering, webglFallback} from './gpu-check.mjs';
 import {ensureBrowserIsolation, loadWasmBundle, openProgramStore, requireBrowserGraphics} from './wasm-cache.mjs';
 import {runMain} from './wasm-main.mjs';
 
@@ -65,13 +65,15 @@ async function boot() {
   await ensureBrowserIsolation();
   requireBrowserGraphics();
   progress.stage('Checking the GPU');
-  await requireGpuRendering();
+  const requestedBackend = requestedGraphics();
+  let graphics = await requireGpuRendering(globalThis, {graphics: requestedBackend});
+  document.body.dataset.graphics = graphics;
   progress.stage('Checking the viewer version');
   const bundle = await loadWasmBundle(import.meta.url, globalThis, 'raisim-viewer', event => progress.update(event));
   progress.stage('Starting the viewer');
   const programs = openProgramStore(import.meta.url, 'raisim-viewer', bundle.version, globalThis,
                                     {onSaved: () => refreshSaved()});
-  const {createRayraiWebGpu} = await import(bundle.graphicsUrl.href);
+  const {createRayraiGraphics} = await import(bundle.graphicsUrl.href);
   const {default: create} = await import(bundle.moduleUrl.href);
   const manifestText = await (await fetchOk(new URL('./server-examples.tsv', import.meta.url), 'the example list')).text();
   let viewer, serverModule;
@@ -122,10 +124,12 @@ async function boot() {
     thisProgram: '/viewer/rayrai_tcp_viewer',
     mainScriptUrlOrBlob: bundle.moduleUrl.href,
     wasmBinary: bundle.wasmBinary,
-    createRayraiWebGpu: async (element, memory) => {
-      const gpu = await createRayraiWebGpu(element, memory);
+    createRayraiGraphics: async (element, memory) => {
+      // WebGPU found by the GPU check may still fail to start; an address that names no backend then draws with WebGL 2 on a GPU.
+      const gpu = await createRayraiGraphics(element, memory, {backend: graphics, fallback: webglFallback(requestedBackend)});
+      graphics = document.body.dataset.graphics = gpu.kind;
       gpu.savedPrograms = await programs;
-      gpu.session.onError = fail;
+      gpu.onError = fail;
       return gpu;
     },
     rayraiStreams: new ViewerStreams(examples),
@@ -137,9 +141,9 @@ async function boot() {
     locateFile: file => new URL(file, import.meta.url).href,
   });
   progress.done();
-  byId('cache-status').textContent = bundle.storage === 'reused' ? 'Using the simulator saved in this browser.' :
+  byId('cache-status').textContent = (bundle.storage === 'reused' ? 'Using the simulator saved in this browser.' :
       bundle.storage === 'saved' ? 'Simulator saved in this browser for your next visit.' :
-      'Simulator downloaded. Browser storage is unavailable.';
+      'Simulator downloaded. Browser storage is unavailable.') + ` Drawing with ${graphicsName(graphics)}.`;
   globalThis.raisimViewer = Object.freeze({examples, discovery: viewer.rayraiDiscovery});
   document.body.dataset.state = 'running';
   canvas.focus();

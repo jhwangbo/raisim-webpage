@@ -3,12 +3,12 @@ import {exampleResources, fetchOk, parseManifest, savedFiles, writeModuleFile} f
 import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
 import {ensureBrowserIsolation, loadWasmBundle, openProgramStore, requireBrowserGraphics} from './wasm-cache.mjs';
 import {installFemWorkbench} from './fem-workbench.mjs';
-import {requireGpuRendering} from './gpu-check.mjs';
-import {runMain} from './wasm-main.mjs';
+import {graphicsName, requestedGraphics, requireGpuRendering, webglFallback} from './gpu-check.mjs';
+import {printedLine, runMain} from './wasm-main.mjs';
 
 // Runs one of raisim2Lib's rayrai examples, named by ?example=, from its unchanged source. The
-// example draws on this page's canvas through WebGPU and runs on the page's main thread, yielding
-// once a frame.
+// example draws on this page's canvas through WebGPU or WebGL 2 and runs on the page's main thread,
+// yielding once a frame.
 const byId = id => document.getElementById(id);
 const canvas = byId('canvas');
 const status = byId('status');
@@ -29,7 +29,9 @@ async function boot() {
   await ensureBrowserIsolation();
   requireBrowserGraphics();
   progress.stage('Checking the GPU');
-  await requireGpuRendering();
+  const requestedBackend = requestedGraphics();
+  let graphics = await requireGpuRendering(globalThis, {graphics: requestedBackend});
+  document.body.dataset.graphics = graphics;
   progress.done();
   const name = new URLSearchParams(location.search).get('example');
   const listed = await (await fetchOk(new URL('./rayrai-examples.tsv', import.meta.url), 'the example list')).text();
@@ -52,30 +54,43 @@ async function boot() {
   programs = openProgramStore(import.meta.url, 'raisim-rayrai-examples', bundle.version, globalThis,
                               {onSaved: () => refreshSaved()});
   programs.then(() => refreshSaved());
-  const {createRayraiWebGpu} = await import(bundle.graphicsUrl.href);
+  const {createRayraiGraphics} = await import(bundle.graphicsUrl.href);
   const {default: create} = await import(bundle.moduleUrl.href);
+  // The footer names the backend that draws, which an example's main() may create after the page starts.
+  let storageShown = false;
+  const showStorage = () => {
+    if (!storageShown) return;
+    byId('cache-status').textContent = (bundle.storage === 'reused' ? 'Using the simulator saved in this browser.' :
+        bundle.storage === 'saved' ? 'Simulator saved in this browser for your next visit.' :
+        'Simulator downloaded. Browser storage is unavailable.') + ` Drawing with ${graphicsName(graphics)}.`;
+  };
+  // The last line the example printed, which says why it stopped when it stops with an error.
+  let lastLine = '';
+  const keepLine = text => { lastLine = printedLine(text) || lastLine; };
   const module = await create({
     canvas,
     thisProgram: `/examples/${name}`,
     mainScriptUrlOrBlob: bundle.moduleUrl.href,
     wasmBinary: bundle.wasmBinary,
-    createRayraiWebGpu: async (element, memory) => {
-      const gpu = await createRayraiWebGpu(element, memory);
+    createRayraiGraphics: async (element, memory) => {
+      // WebGPU found by the GPU check may still fail to start; an address that names no backend then draws with WebGL 2 on a GPU.
+      const gpu = await createRayraiGraphics(element, memory, {backend: graphics, fallback: webglFallback(requestedBackend)});
+      graphics = document.body.dataset.graphics = gpu.kind;
+      showStorage();
       gpu.savedPrograms = await programs;
-      gpu.session.onError = fail;
+      gpu.onError = fail;
       return gpu;
     },
-    print: text => console.log(text),
-    printErr: text => console.error(text),
+    print: text => { keepLine(text); console.log(text); },
+    printErr: text => { keepLine(text); console.error(text); },
     onAbort: () => fail(new Error('The example could not continue. Reload the page to restart.')),
     locateFile: file => new URL(file, import.meta.url).href,
   });
   for (const {path, bytes} of files) writeModuleFile(module, module._rayrai_example_write_file, path, bytes);
   if (name === 'rayrai_fem_workbench') installFemWorkbench(module, canvas);
   progress.done();
-  byId('cache-status').textContent = bundle.storage === 'reused' ? 'Using the simulator saved in this browser.' :
-      bundle.storage === 'saved' ? 'Simulator saved in this browser for your next visit.' :
-      'Simulator downloaded. Browser storage is unavailable.';
+  storageShown = true;
+  showStorage();
   document.body.dataset.state = 'running';
   canvas.focus();
   let code;
@@ -86,7 +101,7 @@ async function boot() {
     const [type, message] = module.getExceptionMessage(error);
     throw Error(`The example stopped: ${message || type}`);
   }
-  if (code) throw Error(`The example stopped with code ${code}.`);
+  if (code) throw Error(`The example stopped with code ${code}${lastLine ? `: ${lastLine}` : '.'}`);
   document.body.dataset.state = 'closed';
 }
 

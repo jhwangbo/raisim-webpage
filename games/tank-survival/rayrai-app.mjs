@@ -1,7 +1,7 @@
 // Runs a program built with rayrai_add_web_app() on a web page. The program's main() draws on a
-// canvas through WebGPU (graphics.mjs) and owns the page's main thread, yielding once a frame.
+// canvas through WebGPU or WebGL 2 (graphics.mjs) and owns the page's main thread, yielding once a frame.
 import {limitPixelRatio, mouseFromTouch} from './touch-input.mjs';
-import {requireGpuRendering} from './gpu-check.mjs';
+import {requestedGraphics, requireGpuRendering, webglFallback} from './gpu-check.mjs';
 import {runMain} from './wasm-main.mjs';
 
 const ISOLATION_RELOAD = 'rayrai-isolation-reload';
@@ -125,7 +125,7 @@ async function contentLength(url) {
   }
 }
 
-// Shader programs the program's WebGPU backend compiled, kept between visits in Cache Storage so that
+// Shader programs the program's graphics backend compiled, kept between visits in Cache Storage so that
 // the next visit does not compile them again: a get(key)/set(key, bytes) store holding one build
 // (`version`, the hash of the program's WebAssembly, whose shader compiler made them) per program.
 // Without Cache Storage it keeps them for this page only.
@@ -159,14 +159,17 @@ async function openProgramStore(moduleUrl, version) {
 // download together while the scripts load. Resolves when main() returns 0; rejects when it returns
 // another code (with the last line it printed to stderr), throws or aborts. onError receives a GPU
 // failure that happens while the program runs; onProgress the bytes downloaded, the bytes in all (0
-// while unknown) and whether every download has finished; and onStart is called just before main()
-// starts. Assets that arrive before the program is instantiated wait for it; later ones are written
-// into its file system as they arrive.
+// while unknown) and whether every download has finished; onStart is called just before main() starts,
+// and onGraphics with the backend that draws ('webgpu' or 'webgl') once the program creates it. Assets that arrive before the program is instantiated wait for it; later ones are written
+// into its file system as they arrive. graphics ('webgpu' or 'webgl') allows only that backend; by
+// default the page's address may ask for one with graphics=, and otherwise the program draws with
+// WebGPU on a GPU, or else with WebGL 2 on a GPU.
 export async function runRayraiApp({moduleUrl, canvas, args = [], assets = null, print = console.log,
                                     printErr = console.error, onError = error => console.error(error),
-                                    onProgress = null, onStart = null}) {
+                                    onProgress = null, onStart = null, onGraphics = null,
+                                    graphics = requestedGraphics()}) {
   requireRayraiSupport();
-  await requireGpuRendering();
+  const backend = await requireGpuRendering(globalThis, {graphics});
   moduleUrl = new URL(moduleUrl, location.href);
   const wasmUrl = new URL(moduleUrl.pathname.split('/').pop().replace(/\.mjs$/, '.wasm'), moduleUrl);
   let loaded = 0, total = 0, finished = false, module = null;
@@ -204,7 +207,7 @@ export async function runRayraiApp({moduleUrl, canvas, args = [], assets = null,
   const downloads = Promise.all([wasmBinary, assetList?.done]).then(() => { finished = true; report(); });
   downloads.catch(() => {});
   let lastError = '';
-  const [{createRayraiWebGpu}, {default: create}] = await Promise.all([
+  const [{createRayraiGraphics}, {default: create}] = await Promise.all([
     import(new URL('./graphics.mjs', import.meta.url).href), import(moduleUrl.href)]);
   let aborted;
   const program = '/' + moduleUrl.pathname.split('/').pop().replace(/\.mjs$/, '');
@@ -214,10 +217,13 @@ export async function runRayraiApp({moduleUrl, canvas, args = [], assets = null,
     thisProgram: program,
     mainScriptUrlOrBlob: moduleUrl.href,
     locateFile: file => new URL(file, moduleUrl).href,
-    createRayraiWebGpu: async (element, memory) => {
-      const gpu = await createRayraiWebGpu(element, memory);
+    createRayraiGraphics: async (element, memory) => {
+      // WebGPU found by the GPU check may still fail to start; without a requested backend the
+      // program then draws with WebGL 2.
+      const gpu = await createRayraiGraphics(element, memory, {backend, fallback: webglFallback(graphics)});
+      onGraphics?.(gpu.kind);
       gpu.savedPrograms = await programs;
-      gpu.session.onError = onError;
+      gpu.onError = onError;
       return gpu;
     },
     print,
@@ -278,7 +284,8 @@ export async function startRayraiPage(moduleUrl, {canvas = document.getElementBy
       if (status) status.textContent = '';
       canvas.focus();
     };
-    await runRayraiApp({moduleUrl, canvas, args, assets, onError: fail, onProgress, onStart});
+    const onGraphics = graphics => { document.body.dataset.graphics = graphics; };
+    await runRayraiApp({moduleUrl, canvas, args, assets, onError: fail, onProgress, onStart, onGraphics});
     if (document.body.dataset.state !== 'error') document.body.dataset.state = 'closed';
   } catch (error) {
     fail(error);

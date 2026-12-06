@@ -5,7 +5,7 @@ import {degreesFromQuaternion, emptyScene, MAX_OBJECTS, MAX_ROBOTS, newObject, n
 import {LoadProgress, resolveSiteLinks} from './tool-ui.mjs';
 import {TouchTracker} from './touch-input.mjs';
 import {ensureBrowserIsolation, loadWasmBundle, openProgramStore, requireBrowserGraphics} from './wasm-cache.mjs';
-import {requireGpuRendering} from './gpu-check.mjs';
+import {graphicsName, requestedGraphics, requireGpuRendering, webglFallback} from './gpu-check.mjs';
 
 const tasks = new SerialTasks();
 const $ = id => document.getElementById(id);
@@ -40,7 +40,7 @@ let dirty = true, resizeDirty = true, lastRatio = 0, lastTime = 0, time = 0;
 let tool = 'move', pointer, dragScene, pendingMove, rotationInputs;
 // Two fingers pinch to zoom and drag together to orbit, and cancel whatever one finger started.
 const touches = new TouchTracker();
-let moduleRetry = 0, bundleStorage;
+let moduleRetry = 0, bundleStorage, graphics;
 for (const input of document.querySelectorAll('input[type="number"]'))
   input.step = 'any';
 const index = () =>
@@ -711,14 +711,16 @@ async function boot() {
       (async () => {
         await ensureBrowserIsolation();
         requireBrowserGraphics();
-        await requireGpuRendering();
+        // A retry keeps the backend the simulator first drew with.
+        graphics = await requireGpuRendering(globalThis, {graphics: graphics ?? requestedGraphics()});
+        document.body.dataset.graphics = graphics;
         if (sim) await sim._editor_dispose();
         else {
           progress.stage('Checking the simulator version');
           const bundle = await loadWasmBundle(import.meta.url, globalThis, 'raisim-editor',
               event => progress.update(event));
-          progress.stage('Compiling RaiSim and starting WebGPU');
-          const {createRayraiWebGpu} = await import(bundle.graphicsUrl.href);
+          progress.stage(`Compiling RaiSim and starting ${graphicsName(graphics)}`);
+          const {createRayraiGraphics} = await import(bundle.graphicsUrl.href);
           const programs = openProgramStore(import.meta.url, 'raisim-editor', bundle.version);
           if (moduleRetry)
             bundle.moduleUrl.searchParams.set('retry', moduleRetry);
@@ -732,10 +734,14 @@ async function boot() {
           sim = await create({
             mainScriptUrlOrBlob: bundle.moduleUrl.href,
             canvas,
-            createRayraiWebGpu: async (element, memory) => {
-              const gpu = await createRayraiWebGpu(element, memory);
+            createRayraiGraphics: async (element, memory) => {
+              // WebGPU found by the GPU check may still fail to start; an address that names no backend
+              // then draws with WebGL 2, and a retry keeps that backend.
+              const gpu = await createRayraiGraphics(element, memory,
+                  {backend: graphics, fallback: webglFallback(requestedGraphics())});
+              graphics = document.body.dataset.graphics = gpu.kind;
               gpu.savedPrograms = await programs;
-              gpu.session.onError = error => {
+              gpu.onError = error => {
                 ready = running = false;
                 pointer = dragScene = pendingMove = undefined;
                 loading = undefined;
@@ -789,11 +795,12 @@ async function boot() {
         dirty = false;
         ready = true;
         refresh();
-        $('cache-status').textContent = bundleStorage === 'reused' ?
+        $('cache-status').textContent = (bundleStorage === 'reused' ?
             'Using the simulator saved in this browser. No scene uploads.' :
             bundleStorage === 'saved' ?
             'Simulator saved in this browser. No scene uploads.' :
-            'Browser storage unavailable. Physics runs locally.';
+            'Browser storage unavailable. Physics runs locally.') +
+            ` Drawing with ${graphicsName(graphics)}.`;
         message(
             draftNote ||
             'Select an object, drag to move, or add a new primitive.');

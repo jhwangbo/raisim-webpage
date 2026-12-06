@@ -24,3 +24,9 @@ export async function runMain(module, program, args = []) {
     throw error;
   }
 }
+
+// A line a program printed, as a page shows it: without terminal colors and without the time and
+// source location that RaiSim's log puts in brackets before it.
+export function printedLine(text) {
+  return String(text).replace(/\x1b\[[0-9;]*m/g, '').replace(/^\[\d{4}(?::\d{2}){5} [^\]]*\]\s*/, '').trim();
+}
