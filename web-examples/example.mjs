@@ -36,7 +36,7 @@ async function boot() {
   const name = new URLSearchParams(location.search).get('example');
   const motor = name === 'motor_workbench';
   const listed = await (await fetchOk(new URL('./rayrai-examples.tsv', import.meta.url), 'the example list')).text();
-  const example = motor ? {title: 'Motor Workbench'} : parseManifest(listed).find(entry => entry.name === name);
+  const example = parseManifest(listed).find(entry => entry.name === name);
   if (!example) throw Error(name ? `There is no browser example named ${name}.` : 'Name an example with ?example=.');
   document.title = `RaiSim · ${example.title}`;
   canvas.setAttribute('aria-label', `${example.title}, drawn with Rayrai`);
