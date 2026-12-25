@@ -106,6 +106,8 @@ async function boot() {
   } catch (error) {
     if (!(error instanceof WebAssembly.Exception)) throw error;
     const [type, message] = module.getExceptionMessage(error);
+    if (motor)
+      throw Error(`Motor Workbench stopped (${graphicsName(graphics)}, ${type}). ${message || ''}`.trim());
     throw Error(`The example stopped: ${message || type}`);
   }
   if (code) throw Error(`The example stopped with code ${code}${lastLine ? `: ${lastLine}` : '.'}`);
