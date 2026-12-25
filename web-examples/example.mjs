@@ -34,22 +34,23 @@ async function boot() {
   document.body.dataset.graphics = graphics;
   progress.done();
   const name = new URLSearchParams(location.search).get('example');
+  const motor = name === 'motor_workbench';
   const listed = await (await fetchOk(new URL('./rayrai-examples.tsv', import.meta.url), 'the example list')).text();
-  const example = parseManifest(listed).find(entry => entry.name === name);
+  const example = motor ? {title: 'Motor Workbench'} : parseManifest(listed).find(entry => entry.name === name);
   if (!example) throw Error(name ? `There is no browser example named ${name}.` : 'Name an example with ?example=.');
   document.title = `RaiSim · ${example.title}`;
   canvas.setAttribute('aria-label', `${example.title}, drawn with Rayrai`);
   let refreshSaved = () => {};
   const resources = exampleResources(import.meta.url, request => confirmDownload({...request, title: example.title}),
-                                     {onSaved: () => refreshSaved()});
+                                     {store: motor ? null : undefined, onSaved: () => refreshSaved()});
   let programs = Promise.resolve(null);
   refreshSaved = savedFilesButton(byId('forget-assets'), savedFiles(resources, () => programs), byId('cache-status'));
   refreshSaved();
   // Asks for the example's assets now and downloads them while the simulator loads.
-  resources.prefetch(name);
+  if (!motor) resources.prefetch(name);
   progress.stage('Checking the simulator version');
   const bundle = await loadWasmBundle(import.meta.url, globalThis, 'raisim-rayrai-examples', event => progress.update(event));
-  const files = await resources(name, progress);
+  const files = motor ? [] : await resources(name, progress);
   progress.stage(`Starting ${example.title}`);
   programs = openProgramStore(import.meta.url, 'raisim-rayrai-examples', bundle.version, globalThis,
                               {onSaved: () => refreshSaved()});
@@ -79,6 +80,7 @@ async function boot() {
       showStorage();
       gpu.savedPrograms = await programs;
       gpu.onError = fail;
+      if (motor) globalThis.raisimMotor.onGraphics(gpu);
       return gpu;
     },
     print: text => { keepLine(text); console.log(text); },
@@ -87,6 +89,11 @@ async function boot() {
     locateFile: file => new URL(file, import.meta.url).href,
   });
   for (const {path, bytes} of files) writeModuleFile(module, module._rayrai_example_write_file, path, bytes);
+  if (motor) {
+    progress.stage('Loading the motor solver and solving the first design');
+    const {installMotorWorkbench} = await import('./motor.mjs');
+    await installMotorWorkbench(module, canvas);
+  }
   if (name === 'rayrai_fem_workbench') installFemWorkbench(module, canvas);
   progress.done();
   storageShown = true;
